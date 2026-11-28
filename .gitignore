@@ -1,0 +1,9 @@
+.env
+*.secret.json
+*production*.postman_environment.json
+node_modules/
+reports/*
+!reports/.gitkeep
+allure-results/
+allure-report/
+.DS_Store
