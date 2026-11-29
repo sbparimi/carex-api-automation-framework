@@ -1,0 +1,6 @@
+scenario_id,first_name,last_name,email_prefix,access_id,provider_id,slot_offset,expected_outcome
+D001,Avery,Stone,avery,in-n-1,pr-x1814,0,BOOKING_SUCCESS
+D002,Blake,Rivera,blake,in-n-2,pr-x1814,4,BOOKING_SUCCESS
+D003,Casey,Nguyen,casey,in-n-3,pr-x1814,8,BOOKING_SUCCESS
+D004,Devon,Patel,devon,in-n-1,pr-x1814,12,BOOKING_SUCCESS
+D005,Emery,Okafor,emery,in-n-2,pr-x1814,16,SLOT_UNAVAILABLE

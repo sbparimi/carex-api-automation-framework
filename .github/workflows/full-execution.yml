@@ -1,0 +1,17 @@
+name: CareX Full Execution
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    uses: ./.github/workflows/smoke.yml
+    secrets: inherit
+  e2e:
+    needs: smoke
+    uses: ./.github/workflows/e2e.yml
+    secrets: inherit
