@@ -1,0 +1,66 @@
+name: CareX Smoke
+on:
+  workflow_call:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run smoke
+        id: run_smoke
+        continue-on-error: true
+        env:
+          CAREX_BASE_URL: ${{ secrets.CAREX_BASE_URL }}
+          CAREX_CLINIC_ID: ${{ vars.CAREX_CLINIC_ID }}
+          CAREX_VISIT_TYPE_ID: ${{ vars.CAREX_VISIT_TYPE_ID }}
+          CAREX_PATIENT_EMAIL: ${{ secrets.CAREX_PATIENT_EMAIL }}
+          CAREX_PATIENT_PASSWORD: ${{ secrets.CAREX_PATIENT_PASSWORD }}
+        run: |
+          npx newman run postman/collections/CareX-Smoke.postman_collection.json \
+            --environment postman/environments/CareX-STAGING-TEMPLATE.postman_environment.json \
+            --env-var "base_url=$CAREX_BASE_URL" \
+            --env-var "clinic_id=$CAREX_CLINIC_ID" \
+            --env-var "visit_type_id=$CAREX_VISIT_TYPE_ID" \
+            --env-var "patient_email=$CAREX_PATIENT_EMAIL" \
+            --env-var "patient_password=$CAREX_PATIENT_PASSWORD" \
+            --reporters cli,allure \
+            --reporter-allure-resultsDir reports/smoke-results
+      - name: Sanitise and generate Allure report
+        if: always()
+        run: |
+          if [ -d reports/smoke-results ]; then
+            node scripts/sanitize-allure.js reports/smoke-results
+            npx allure generate reports/smoke-results \
+              --output reports/smoke-report --clean
+          fi
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: carex-smoke-allure
+          path: reports/smoke-report/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Restore failed test status
+        if: always()
+        run: |
+          if [ "${{ steps.run_smoke.outcome }}" != "success" ]; then
+            echo "Smoke execution failed."
+            exit 1
+          fi

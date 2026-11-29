@@ -1,0 +1,302 @@
+{
+  "info": {
+    "name": "CareX - Smoke Tests",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.request.headers.upsert({key: \"Accept\", value: \"application/json\"});",
+          "if ([\"POST\",\"PUT\",\"PATCH\"].includes(pm.request.method)) {",
+          "  pm.request.headers.upsert({key: \"Content-Type\", value: \"application/json\"});",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Authentication",
+      "item": [
+        {
+          "name": "Patient login",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{patient_email}}\",\n  \"password\": \"{{patient_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// @allure.label.epic:CareX API",
+                  "// @allure.label.feature:Auth",
+                  "// @allure.label.story:Login",
+                  "// @allure.label.tag:smoke",
+                  "pm.test(\"[SMK-001] Login returns a bearer token\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.access_token).to.be.a(\"string\").and.not.empty;",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "  pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "pm.test(\"[SMK-001b] Token type and identity are correct\", function () {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.token_type).to.equal(\"Bearer\");",
+                  "  pm.expect(b.profile.email).to.equal(pm.environment.get(\"patient_email\"));",
+                  "  if (b.expires_in) { pm.expect(b.expires_in).to.be.above(0); }",
+                  "});",
+                  "pm.test(\"Response time under 1500 ms\", function () { pm.expect(pm.response.responseTime).to.be.below(1500); });",
+                  "if (pm.response.code !== 200) { pm.execution.setNextRequest(null); }",
+                  "pm.collectionVariables.set(\"access_token\", pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "01 - Application Readiness",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// @allure.label.epic:CareX API",
+                  "// @allure.label.feature:Platform",
+                  "// @allure.label.story:Health",
+                  "// @allure.label.tag:smoke",
+                  "pm.test(\"[SMK-002] Health returns ok\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  pm.expect(pm.response.json().status).to.equal(\"ok\");",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "  pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "pm.test(\"Response time under 1500 ms\", function () { pm.expect(pm.response.responseTime).to.be.below(1500); });",
+                  "if (pm.response.code !== 200) { pm.execution.setNextRequest(null); }"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "02 - Critical Reference Reads",
+      "item": [
+        {
+          "name": "List clinics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/clinics",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinics"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// @allure.label.epic:CareX API",
+                  "// @allure.label.feature:Reference",
+                  "// @allure.label.story:Clinics",
+                  "// @allure.label.tag:smoke",
+                  "pm.test(\"[SMK-003] Clinic list is not empty\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  pm.expect(pm.response.json().clinics).to.be.an(\"array\").that.is.not.empty;",
+                  "});",
+                  "pm.test(\"Response is JSON\", function () {",
+                  "  pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\");",
+                  "});",
+                  "pm.collectionVariables.set(\"clinic_id\", pm.response.json().clinics[0].id);",
+                  "pm.test(\"Response time under 1500 ms\", function () { pm.expect(pm.response.responseTime).to.be.below(1500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List providers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/clinics/{{clinic_id}}/providers?visit_type_id={{visit_type_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "clinics",
+                "{{clinic_id}}",
+                "providers?visit_type_id={{visit_type_id}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// @allure.label.epic:CareX API",
+                  "// @allure.label.feature:Reference",
+                  "// @allure.label.story:Providers",
+                  "// @allure.label.tag:smoke",
+                  "pm.test(\"[SMK-004] Provider list is not empty\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  pm.expect(pm.response.json().providers).to.be.an(\"array\").that.is.not.empty;",
+                  "});",
+                  "pm.test(\"Response time under 1500 ms\", function () { pm.expect(pm.response.responseTime).to.be.below(1500); });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"visit_type_id\")) { pm.collectionVariables.set(\"visit_type_id\", \"sv-fit-n\"); }"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "03 - Critical Operation (only if safe)",
+      "item": [
+        {
+          "name": "Check availability",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/availability?clinic_id={{clinic_id}}&visit_type_id={{visit_type_id}}&provider_id={{provider_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "availability?clinic_id={{clinic_id}}&visit_type_id={{visit_type_id}}&provider_id={{provider_id}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// @allure.label.epic:CareX API",
+                  "// @allure.label.feature:Operations",
+                  "// @allure.label.story:Availability",
+                  "// @allure.label.tag:smoke",
+                  "pm.test(\"[SMK-005] Availability returns slots\", function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "  pm.expect(pm.response.json().slots).to.be.an(\"array\").that.is.not.empty;",
+                  "});",
+                  "pm.test(\"Response time under 1500 ms\", function () { pm.expect(pm.response.responseTime).to.be.below(1500); });"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"provider_id\")) { pm.collectionVariables.set(\"provider_id\", \"pr-x1814\"); }"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    }
+  ]
+}

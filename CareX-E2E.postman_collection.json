@@ -1,0 +1,414 @@
+{
+  "info": {
+    "name": "CareX - E2E Workflows",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{patient_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Customer Appointment Lifecycle",
+      "item": [
+        {
+          "name": "1 Create customer",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// 1. read the current dataset row, never hardcode scenario values",
+                  "const row = {};",
+                  "['scenario_id','first_name','last_name','email_prefix','access_id','slot_offset','expected_outcome'].forEach(k => row[k] = pm.iterationData.get(k));",
+                  "// 2. clear runtime ids so nothing leaks from the previous iteration",
+                  "['patient_token','customer_id','slot_id','reschedule_slot_id','booking_id','cleanup_status','row_error','customer_email'].forEach(k => pm.collectionVariables.unset(k));",
+                  "// 3. validate the row before the request is sent",
+                  "const errors = [];",
+                  "['scenario_id','first_name','last_name','email_prefix','access_id','expected_outcome'].forEach(k => { if (!row[k]) errors.push('missing ' + k); });",
+                  "if (!/^[a-z0-9]+$/.test(String(row.email_prefix))) errors.push('email_prefix must be lowercase letters and digits');",
+                  "if (!['BOOKING_SUCCESS','SLOT_UNAVAILABLE'].includes(row.expected_outcome)) errors.push('unknown expected_outcome');",
+                  "if (isNaN(parseInt(row.slot_offset))) errors.push('slot_offset must be a number');",
+                  "if (errors.length) {",
+                  "  pm.collectionVariables.set('row_error', 'yes');",
+                  "  throw new Error('Bad dataset row ' + row.scenario_id + ': ' + errors.join(', '));",
+                  "}",
+                  "// 4. unique identity per scenario and run",
+                  "const suffix = pm.collectionVariables.get('run_suffix') || String(Date.now());",
+                  "pm.collectionVariables.set('run_suffix', suffix);",
+                  "pm.collectionVariables.set('customer_email', row.email_prefix + '+' + row.scenario_id.toLowerCase() + '-' + suffix + '@example.invalid');",
+                  "pm.collectionVariables.set('scenario_id', row.scenario_id);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('[E2E-01a] Customer created (201)', () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test('[E2E-01b] Customer ID and token returned', () => {",
+                  "  pm.expect(body.profile.id).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.access_token).to.be.a('string').and.not.empty;",
+                  "});",
+                  "pm.collectionVariables.set('customer_id', body.profile.id);",
+                  "pm.collectionVariables.set('patient_token', body.access_token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/signup",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "signup"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"email\":\"{{customer_email}}\",\"password\":\"{{patient_password}}\",\"first_name\":\"{{first_name}}\",\"last_name\":\"{{last_name}}\",\"date_of_birth\":\"1990-02-03\",\"phone\":\"555-123-4567\",\"access_type\":\"insurer\",\"access_id\":\"{{access_id}}\"}"
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "2 Retrieve customer",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get('row_error')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const p = pm.response.json().profile;",
+                  "pm.test('[E2E-02a] Customer matches the scenario', () => {",
+                  "  pm.expect(p.id).to.eql(pm.collectionVariables.get('customer_id'));",
+                  "  pm.expect(p.email).to.eql(pm.collectionVariables.get('customer_email'));",
+                  "  pm.expect(p.first_name).to.eql(pm.iterationData.get('first_name'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3 Check practitioner availability",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get('row_error')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('[E2E-03a] Availability returned (200)', () => pm.response.to.have.status(200));",
+                  "const slots = pm.response.json().slots;",
+                  "const i = parseInt(pm.iterationData.get('slot_offset'));",
+                  "pm.test('[E2E-03b] Enough slots for this scenario', () => pm.expect(slots.length).to.be.above(i + 1));",
+                  "if (pm.iterationData.get('expected_outcome') === 'BOOKING_SUCCESS') {",
+                  "  pm.collectionVariables.set('slot_id', slots[i].id);",
+                  "  pm.collectionVariables.set('reschedule_slot_id', slots[i + 1].id);",
+                  "} else {",
+                  "  // negative scenario: a slot that was never offered",
+                  "  pm.collectionVariables.set('slot_id', 'tn-north:' + pm.iterationData.get('provider_id') + ':20200101T0900');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/availability?clinic_id={{clinic_id}}&visit_type_id={{visit_type_id}}&provider_id={{provider_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "availability?clinic_id={{clinic_id}}&visit_type_id={{visit_type_id}}&provider_id={{provider_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4 Create appointment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get('row_error')) { pm.execution.skipRequest(); }",
+                  "const key = ('e2e-' + pm.collectionVariables.get('scenario_id') + '-' + pm.collectionVariables.get('run_suffix')).toLowerCase();",
+                  "pm.collectionVariables.set('idempotency_key', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.iterationData.get('expected_outcome');",
+                  "if (expected === 'BOOKING_SUCCESS') {",
+                  "  pm.test('[E2E-04a] Booking created (201)', () => pm.response.to.have.status(201));",
+                  "  const b = pm.response.json();",
+                  "  pm.test('[E2E-04b] Booking is confirmed with an ID', () => {",
+                  "    pm.expect(b.status).to.eql('confirmed');",
+                  "    pm.expect(b.booking_id).to.be.a('string').and.not.empty;",
+                  "  });",
+                  "  pm.collectionVariables.set('booking_id', b.booking_id);",
+                  "} else {",
+                  "  pm.test('[E2E-04c] Expected rejection: slot unavailable (409)', () => {",
+                  "    pm.response.to.have.status(409);",
+                  "    pm.expect(pm.response.json().status).to.eql('slot_unavailable');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotency_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/appointments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "appointments"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"clinic_id\":\"{{clinic_id}}\",\"service_id\":\"{{visit_type_id}}\",\"provider_id\":\"{{provider_id}}\",\"slot_id\":\"{{slot_id}}\",\"reason\":\"Routine appointment\",\"modality\":\"in_person\",\"consent_version\":\"v1\"}"
+            }
+          }
+        },
+        {
+          "name": "5 Validate appointment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('booking_id')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('[E2E-05a] Appointment is confirmed', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('confirmed');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/appointments/{{booking_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "appointments",
+                "{{booking_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6 Reschedule appointment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('booking_id')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('[E2E-06a] Rescheduled (200)', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('rescheduled');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/appointments/{{booking_id}}/reschedule",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "appointments",
+                "{{booking_id}}",
+                "reschedule"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"slot_id\":\"{{reschedule_slot_id}}\"}"
+            }
+          }
+        },
+        {
+          "name": "7 Cancel appointment (cleanup)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('booking_id')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('[E2E-07a] Cancelled (200)', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('cancelled');",
+                  "});",
+                  "pm.collectionVariables.set('cleanup_status', 'cancelled ' + pm.collectionVariables.get('booking_id'));",
+                  "console.log('cleanup: ' + pm.collectionVariables.get('cleanup_status'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/appointments/{{booking_id}}/cancel",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "appointments",
+                "{{booking_id}}",
+                "cancel"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"reason\":\"Course test cancellation\"}"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "patient_token",
+      "value": ""
+    }
+  ]
+}
