@@ -56,6 +56,15 @@ jobs:
           path: reports/e2e-report/
           if-no-files-found: warn
           retention-days: 30
+      - name: Notify Slack
+        if: always()
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          errors: false
+          payload: |
+            text: "CareX E2E | ${{ steps.run_e2e.outcome == 'success' && 'PASSED' || 'FAILED' }} | branch ${{ github.ref_name }} | ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
       - name: Restore failed test status
         if: always()
         run: |
