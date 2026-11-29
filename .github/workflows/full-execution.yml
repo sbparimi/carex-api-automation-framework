@@ -1,8 +1,9 @@
 name: CareX Full Execution
+
 on:
-  release:
-    types: [published]
   workflow_dispatch:
+  push:
+    branches: ['release/**']
 
 permissions:
   contents: read
@@ -11,7 +12,23 @@ jobs:
   smoke:
     uses: ./.github/workflows/smoke.yml
     secrets: inherit
+
   e2e:
     needs: smoke
     uses: ./.github/workflows/e2e.yml
     secrets: inherit
+
+  gate:
+    needs: [smoke, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Release gate outcome
+        run: |
+          echo "smoke: ${{ needs.smoke.result }}"
+          echo "e2e: ${{ needs.e2e.result }}"
+          if [ "${{ needs.smoke.result }}" != "success" ] || [ "${{ needs.e2e.result }}" != "success" ]; then
+            echo "Release gate closed."
+            exit 1
+          fi
+          echo "Release gate open."
