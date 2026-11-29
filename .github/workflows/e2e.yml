@@ -1,0 +1,65 @@
+name: CareX E2E
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1-5"
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run e2e
+        id: run_e2e
+        continue-on-error: true
+        env:
+          CAREX_BASE_URL: ${{ secrets.CAREX_BASE_URL }}
+          CAREX_CLINIC_ID: ${{ vars.CAREX_CLINIC_ID }}
+          CAREX_VISIT_TYPE_ID: ${{ vars.CAREX_VISIT_TYPE_ID }}
+          CAREX_PATIENT_EMAIL: ${{ secrets.CAREX_PATIENT_EMAIL }}
+          CAREX_PATIENT_PASSWORD: ${{ secrets.CAREX_PATIENT_PASSWORD }}
+        run: |
+          npx newman run postman/collections/CareX-E2E.postman_collection.json \
+            --environment postman/environments/CareX-STAGING-TEMPLATE.postman_environment.json \
+            --iteration-data postman/data/customer-appointment.csv \
+            --env-var "base_url=$CAREX_BASE_URL" \
+            --env-var "clinic_id=$CAREX_CLINIC_ID" \
+            --env-var "visit_type_id=$CAREX_VISIT_TYPE_ID" \
+            --env-var "patient_email=$CAREX_PATIENT_EMAIL" \
+            --env-var "patient_password=$CAREX_PATIENT_PASSWORD" \
+            --reporters cli,allure \
+            --reporter-allure-resultsDir reports/e2e-results
+      - name: Sanitise and generate Allure report
+        if: always()
+        run: |
+          if [ -d reports/e2e-results ]; then
+            node scripts/sanitize-allure.js reports/e2e-results
+            npx allure generate reports/e2e-results \
+              --output reports/e2e-report --clean
+          fi
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: carex-e2e-allure
+          path: reports/e2e-report/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Restore failed test status
+        if: always()
+        run: |
+          if [ "${{ steps.run_e2e.outcome }}" != "success" ]; then
+            echo "E2E execution failed."
+            exit 1
+          fi
