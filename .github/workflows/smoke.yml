@@ -38,7 +38,7 @@ jobs:
             --env-var "clinic_id=$CAREX_CLINIC_ID" \
             --env-var "visit_type_id=$CAREX_VISIT_TYPE_ID" \
             --env-var "patient_email=$CAREX_PATIENT_EMAIL" \
-            --env-var "patient_password=$CAREX_PATIENT_PASSWORD" \
+            --env-var "patient_password=wrong-password" \
             --reporters cli,allure \
             --reporter-allure-resultsDir reports/smoke-results
       - name: Sanitise and generate Allure report
